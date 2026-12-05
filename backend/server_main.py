@@ -1,6 +1,6 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException, status, Request
 from fastapi.middleware.cors import  CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from rag import (load_pdf, generate_rag_chain_chatbot, generate_rag_prompt_chatbot, get_chunks, createVectorStore, format_docs_with_pages)
 import uvicorn
 from langchain_google_genai import GoogleGenerativeAI, GoogleGenerativeAIEmbeddings
@@ -60,6 +60,78 @@ app.add_middleware(
     allow_headers = ["*"]
 )
 
+#fetch the list of all pdfs
+@app.get("/pdf-list")
+async def get_pdf_list(request : Request):
+    #supabase fetch
+    supabase = request.app.state.supabase
+    try:
+        response = (
+            supabase
+            .table("documents")
+            .select("*")
+            .execute()
+        )
+
+                
+        data = response.data
+        print(response.data)
+
+        pdf_list = []
+
+        pdf_list  = [{"pdf_id" : f"{item['id']}.pdf", "name": item['filename'], "n_pages": item['n_pages']} for item in data]
+        
+        return {"pdf_list": pdf_list}
+            
+    except Exception as e:
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, 
+                                     detail = f"Error while fetching pdf details {str(e)}")
+        
+   
+    
+
+#pdf fetch
+@app.get("/pdf/{filename}")
+async def getpdf(filename : str, request : Request):
+    #supabase fetch
+    supabase = request.app.state.supabase
+    
+    pdf_id = filename.removesuffix(".pdf")
+    
+    
+    response = (
+        supabase
+        .table("documents")
+        .select("storage_path")
+        .eq("id", pdf_id)
+        .eq("status", "ready")
+        .execute()
+    )
+    
+    if not response.data:
+            raise HTTPException(
+            status_code=404,
+            detail="PDF not found"
+        )
+            
+    storage_path = response.data[0]["storage_path"]
+    
+    #### file download
+    try:
+        pdf_bytes = (
+            supabase.storage.from_("dokuchat-storage")
+            .download(storage_path)
+        )
+        
+        return Response(
+                content = pdf_bytes,
+                media_type = "application/pdf"
+            )
+    except Exception as e:
+         raise HTTPException(
+            status_code=500,
+            detail=f"Could not retrieve PDF {e}"
+        )
 
 #chunker
 def index_pdf(pdf_path, pdf_name):
@@ -230,7 +302,8 @@ async def upload_pdf(request: Request, pdf : UploadFile = File(...)):
     "vector_store_path": vector_storage_path,
     "file_size": file_path.stat().st_size,
     "file_hash": None,
-    "status": "ready"
+    "status": "ready",
+    "n_pages": total_pages
     }
     
     #### record for the uploaded document
