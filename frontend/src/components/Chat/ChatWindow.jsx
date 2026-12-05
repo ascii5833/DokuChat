@@ -23,13 +23,12 @@ messagesEndRef.current?.scrollIntoView({
 }, [loading, messages])
 
 useEffect(()=>{
- if(clearMessages){
     setMessages( [{
             role: "assistant",
             content: "Hello! Upload a PDF and ask me anything about it.",
             sources: []
         }]);
- }
+ 
 }, [clearMessages])
 
 const handleSend = async (question) => {
