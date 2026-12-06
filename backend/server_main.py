@@ -20,6 +20,9 @@ from pydantic import BaseModel
 from operator import itemgetter
 from contextlib import asynccontextmanager
 from database.connection import conn_db
+import faiss
+import numpy as np
+import pickle
 
 
 
@@ -60,7 +63,66 @@ app.add_middleware(
     allow_headers = ["*"]
 )
 
-#fetch the list of all pdfs
+#### vectorstore cache
+vectorstore_cache = {}
+####fetch the vector store and cache
+def getVectorStore(pdf_id, supabase):
+    '''
+    Returns vector store if its cached else generates a new vectorstore and caches it
+    
+    Inputs:
+    pdf_id: id of the vectorstore pdf
+    supabase: supabase connection object
+    
+    Returns:
+    FAISS vectorstore.
+    
+    '''
+    if pdf_id not in vectorstore_cache:
+        #response
+        response = (
+            supabase
+            .table("documents")
+            .select("vector_store_path")
+            .eq("id", pdf_id)
+            .eq("status", "ready")
+            .execute()
+        )
+        
+        if not response.data:
+            raise ValueError("pdf not found")
+        
+        vectorstore_path = response.data[0]['vector_store_path']
+        
+        faiss_bytes = (
+            supabase
+            .storage.from_("dokuchat-storage")
+            .download(f"{vectorstore_path}/index.faiss")
+        )
+        
+        pkl_bytes = (
+            supabase
+            .storage.from_("dokuchat-storage")
+            .download(f"{vectorstore_path}/index.pkl")
+        )
+        
+        index = faiss.deserialize_index(np.frombuffer(faiss_bytes, dtype = np.uint8))
+        
+        docstore, index_to_docstore_id = pickle.loads(pkl_bytes)
+        
+        vectorstore = FAISS(
+            embedding_function = embeddings,
+            index = index,
+            docstore = docstore,
+            index_to_docstore_id = index_to_docstore_id
+        )
+        
+        vectorstore_cache[pdf_id] = vectorstore
+        
+    
+    return vectorstore_cache[pdf_id]
+
+####fetch the list of all pdfs
 @app.get("/pdf-list")
 async def get_pdf_list(request : Request):
     #supabase fetch
@@ -75,7 +137,6 @@ async def get_pdf_list(request : Request):
 
                 
         data = response.data
-        print(response.data)
 
         pdf_list = []
 
@@ -90,7 +151,7 @@ async def get_pdf_list(request : Request):
    
     
 
-#pdf fetch
+####pdf fetch
 @app.get("/pdf/{filename}")
 async def getpdf(filename : str, request : Request):
     #supabase fetch
@@ -133,7 +194,7 @@ async def getpdf(filename : str, request : Request):
             detail=f"Could not retrieve PDF {e}"
         )
 
-#chunker
+####chunker
 def index_pdf(pdf_path, pdf_name):
     #chunking
     docs = load_pdf(pdf_path)
@@ -154,7 +215,7 @@ def index_pdf(pdf_path, pdf_name):
     
 
     
-#pdf upload
+####pdf upload
 @app.post("/upload_pdf/")
 async def upload_pdf(request: Request, pdf : UploadFile = File(...)):
     if pdf.content_type != "application/pdf":
