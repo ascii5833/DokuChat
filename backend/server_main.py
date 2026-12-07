@@ -63,6 +63,63 @@ app.add_middleware(
     allow_headers = ["*"]
 )
 
+#pydantic
+class ChatRequest(BaseModel):
+    question: str
+    session_id: str
+    pdf_id: str
+    
+####session store
+store = {}
+#### session history
+def get_session_history(session_id):
+    if session_id not in store:
+        store[session_id] = InMemoryChatMessageHistory()
+        
+    return store[session_id] 
+   
+rag_chain_cache = {}
+####rag chain(cache)
+def get_rag_chain(session_key, pdf_id, supabase):
+    if session_key not in rag_chain_cache:
+        vectorstore = getVectorStore(pdf_id = pdf_id, supabase = supabase)
+        retriever = vectorstore.as_retriever(
+                   search_kwargs = {"k": 7}
+        )
+        chat_prompt = generate_rag_prompt_chatbot()
+        rag_chain = generate_rag_chain_chatbot(rag_prompt = chat_prompt, retriever = retriever, model = model)
+                
+        rag_chain_cache[session_key] = RunnableWithMessageHistory(
+                    rag_chain,
+                    get_session_history,
+                    input_messages_key = "question",
+                    history_messages_key = "history"
+                )
+        
+    return rag_chain_cache[session_key]
+     
+####get chat data
+@app.post("/chat/")
+async def chat(request: ChatRequest, req : Request):
+    
+    try:
+        supabase = req.app.state.supabase        
+        
+        session_key = f"{request.pdf_id}:{request.session_id}"
+        conversational_chain = get_rag_chain(session_key = session_key, pdf_id = request.pdf_id, supabase = supabase)
+        
+        response = await conversational_chain.ainvoke(
+            {"question": request.question},
+            config = {"configurable": {"session_id": session_key}}
+        )
+        response['sources'] = list(set(response['sources']))
+        return {
+                "response": response
+                }
+    except Exception as e:
+        print(e)
+        raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail = f"Internal server error {str(e)}")
 #### vectorstore cache
 vectorstore_cache = {}
 ####fetch the vector store and cache
@@ -140,7 +197,7 @@ async def get_pdf_list(request : Request):
 
         pdf_list = []
 
-        pdf_list  = [{"pdf_id" : f"{item['id']}.pdf", "name": item['filename'], "n_pages": item['n_pages']} for item in data]
+        pdf_list  = [{"pdf_id" : item['id'], "name": item['filename'], "n_pages": item['n_pages']} for item in data]
         
         return {"pdf_list": pdf_list}
             
