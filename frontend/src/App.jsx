@@ -5,7 +5,7 @@ import Header from './components/Header'
 import ChatWindow from './components/Chat/ChatWindow'
 import DocListWindow from './components/DocList/DocListWindow'
 import UploadWindow from './components/Upload/UploadWindow'
-import { useState} from 'react'
+import { useState, useEffect} from 'react'
 import SuccessAlert from './components/Alert/SuccessAlert'
 import ErrorAlert from './components/Alert/ErrorAlert'
 
@@ -31,6 +31,24 @@ function App() {
   //clear messages
   const [clearMessages, setClearMessages] = useState(0);
 
+  //app load effect (local storage load session)
+  useEffect(()=>{
+    const savedId = localStorage.getItem("session_id");
+
+    if(savedId != null){
+      setSessionId(savedId);
+    }
+    else{
+      const id = window.crypto.randomUUID();
+
+      setSessionId(id);
+
+      localStorage.setItem("session_id", id);
+    }
+  }, []);
+
+
+
   //trigger clear
   const triggerClearMessages = ()=>{
     setClearMessages(prev=> prev + 1);
@@ -44,19 +62,6 @@ function App() {
         setPages(n_pages);
         setCurPdf(pdf_url);
         setPdfId(pdf_id);
-
-        let session_id = pdfSession[pdf_id];
-
-        if (!session_id) {
-            session_id = window.crypto.randomUUID();
-
-            setPdfSession(prev => ({
-                ...prev,
-                [pdf_id]: session_id
-            }));
-        }
-
-        setSessionId(session_id);
         setCurPage(1);
         triggerClearMessages();
 
@@ -95,7 +100,7 @@ function App() {
     const data = await response.json();
 
 
-    const pdf_url = `http://127.0.0.1:8000/pdf/${data.filename}`;
+    const pdf_url = `http://127.0.0.1:8000/pdf/${data.id}`;
 
     const n_pages = parseInt(data['n_pages']);
 
@@ -104,13 +109,9 @@ function App() {
     setCurPdf(pdf_url);
 
     setSuccess(true);
-    const pdf_id = data['filename'];
-    const session_id = window.crypto.randomUUID();
+    const pdf_id = data['id'];
+    // const session_id = window.crypto.randomUUID();
     setPdfId(pdf_id);
-    setSessionId(session_id);
-    setPdfSession(prev=> ({ ...prev,
-      [pdf_id] : session_id
-    }))
     setCurPage(1);
    
     triggerClearMessages();

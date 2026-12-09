@@ -12,7 +12,7 @@ const DocListModal = ({toggleDocList, itemClicked})=> {
   const fetchPdfs = async ()=>{
     setLoading(true);
     try{
-        const response = await fetch("http://127.0.0.1:8000/pdf-list/", {
+        const response = await fetch("http://127.0.0.1:8000/pdf-list", {
           method : "GET"
         });
 

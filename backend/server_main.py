@@ -1,13 +1,11 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException, status, Request
 from fastapi.middleware.cors import  CORSMiddleware
 from fastapi.responses import Response
-from rag import (load_pdf, generate_rag_chain_chatbot, generate_rag_prompt_chatbot, get_chunks, createVectorStore, format_docs_with_pages)
+from rag import (load_pdf, generate_rag_chain_chatbot, generate_rag_prompt_chatbot, get_chunks, createVectorStore)
 import uvicorn
 from langchain_google_genai import GoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 from langchain_community.vectorstores import FAISS
-from langchain_core.runnables import RunnableWithMessageHistory, RunnablePassthrough
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.chat_history import InMemoryChatMessageHistory
+from langchain_core.runnables import RunnableWithMessageHistory
 from pathlib import Path
 from dotenv import load_dotenv
 from starlette.concurrency import run_in_threadpool
@@ -17,12 +15,13 @@ from pypdf import PdfReader
 import json
 import shutil
 from pydantic import BaseModel
-from operator import itemgetter
 from contextlib import asynccontextmanager
 from database.connection import conn_db
 import faiss
 import numpy as np
 import pickle
+from database.conversations import create_conversation
+from database.chat_history import SupabaseChatMessageHistory
 
 
 
@@ -69,18 +68,11 @@ class ChatRequest(BaseModel):
     session_id: str
     pdf_id: str
     
-####session store
-store = {}
-#### session history
-def get_session_history(session_id):
-    if session_id not in store:
-        store[session_id] = InMemoryChatMessageHistory()
-        
-    return store[session_id] 
+
    
 rag_chain_cache = {}
 ####rag chain(cache)
-def get_rag_chain(session_key, pdf_id, supabase):
+def get_rag_chain(session_key, pdf_id, supabase, conversation_id):
     if session_key not in rag_chain_cache:
         vectorstore = getVectorStore(pdf_id = pdf_id, supabase = supabase)
         retriever = vectorstore.as_retriever(
@@ -91,9 +83,11 @@ def get_rag_chain(session_key, pdf_id, supabase):
                 
         rag_chain_cache[session_key] = RunnableWithMessageHistory(
                     rag_chain,
-                    get_session_history,
+                    lambda session_id: SupabaseChatMessageHistory(
+                        supabase = supabase, conversation_id = conversation_id),
                     input_messages_key = "question",
-                    history_messages_key = "history"
+                    history_messages_key = "history",
+                    output_messages_key = "content"
                 )
         
     return rag_chain_cache[session_key]
@@ -103,10 +97,12 @@ def get_rag_chain(session_key, pdf_id, supabase):
 async def chat(request: ChatRequest, req : Request):
     
     try:
-        supabase = req.app.state.supabase        
+        supabase = req.app.state.supabase
+        
+        conversation_id = create_conversation(supabase = supabase, session_id = request.session_id, pdf_id = request.pdf_id)
         
         session_key = f"{request.pdf_id}:{request.session_id}"
-        conversational_chain = get_rag_chain(session_key = session_key, pdf_id = request.pdf_id, supabase = supabase)
+        conversational_chain = get_rag_chain(session_key = session_key, pdf_id = request.pdf_id, supabase = supabase, conversation_id = conversation_id)
         
         response = await conversational_chain.ainvoke(
             {"question": request.question},
@@ -188,7 +184,8 @@ async def get_pdf_list(request : Request):
         response = (
             supabase
             .table("documents")
-            .select("*")
+            .select("id, filename, n_pages")
+            .eq("status", "ready")
             .execute()
         )
 
@@ -200,6 +197,8 @@ async def get_pdf_list(request : Request):
         pdf_list  = [{"pdf_id" : item['id'], "name": item['filename'], "n_pages": item['n_pages']} for item in data]
         
         return {"pdf_list": pdf_list}
+    
+
             
     except Exception as e:
         raise HTTPException(status_code = status.HTTP_500_INTERNAL_SERVER_ERROR, 
@@ -482,7 +481,8 @@ async def upload_pdf(request: Request, pdf : UploadFile = File(...)):
     "vstore_info": {
         "vstore_location": vector_storage_path,
         "pdf_name": filename
-    }
+    },
+    "id":uid
 }
     
     return res
