@@ -6,16 +6,19 @@ I built this as a way to learn how RAG (retrieval-augmented generation) works en
 
 ## How it works
 
-1. You upload a PDF. The backend saves it, splits it into ~500 character chunks (50 overlap), embeds them with Google's embedding model, and stores them in a FAISS index on disk.
-2. When you ask a question, the 7 most similar chunks are pulled from that index and handed to Gemini along with the question and the chat history.
+1. You upload a PDF. The backend splits it into ~500 character chunks (50 overlap), embeds them with Google's embedding model, builds a FAISS index, and then uploads both the PDF and the index to Supabase Storage. A row for the document goes into the `documents` table.
+2. When you ask a question, the vector store for that PDF is downloaded from Supabase (and cached in memory after the first time), the 7 most similar chunks are pulled from it and handed to Gemini along with the question and the chat history.
 3. The prompt tells the model to answer only from those chunks, cite pages, and say "I couldn't find the answer in this document." if the context doesn't help.
 4. The answer comes back with the page numbers of the retrieved chunks, which show up as clickable citations next to the PDF viewer.
 
-Each PDF gets its own vector store, and each (PDF, session) pair gets its own in-memory chat history, so follow-up questions work.
+Each PDF gets its own vector store, and each (PDF, session) pair gets its own conversation, with the messages saved in Supabase, so follow-up questions work and the history survives a server restart.
+
+There are two versions of the server. `server_main.py` is the current one and uses Supabase. `server.py` is the original local-only version (files on disk, `mappings.json`, in-memory chat history) which I kept around from before the migration.
 
 ## Stack
 
 - **Backend:** FastAPI, LangChain, FAISS, Google Generative AI (Gemini for generation and embeddings), pypdf
+- **Database and storage:** Supabase (Postgres tables for documents, sessions, conversations and messages, Storage for PDFs and vector stores)
 - **Frontend:** React 19, Vite, Tailwind CSS 4, react-pdf
 - **Evaluation:** RAGAS
 
@@ -23,7 +26,9 @@ Each PDF gets its own vector store, and each (PDF, session) pair gets its own in
 
 ```
 backend/
-  server.py          FastAPI app (upload, list, fetch PDFs, chat)
+  server_main.py     FastAPI app on Supabase (upload, list, fetch PDFs, chat)
+  server.py          Old local-only version of the app, from before Supabase
+  database/          Supabase connection and the queries for conversations, messages and chat history
   requirements.txt   Pinned Python dependencies
   rag.py             PDF loading, chunking, vector store, prompts, RAG chains
   rag_eval_gen.py    Runs the RAG chain over a question set and saves results
@@ -57,15 +62,19 @@ Create a `.env` file in `backend/` (or wherever you run the server from):
 API_KEY=your_google_api_key
 MODEL=name_of_a_gemini_model
 EMBED_MODEL=name_of_a_google_embedding_model
+SUPABASE_URL=your_supabase_project_url
+SUPABASE_SECRET_KEY=your_supabase_secret_key
 ```
+
+You also need a Supabase project with a storage bucket called `dokuchat-storage`, and these tables: `documents`, `sessions`, `conversations` and `chat_messages`. I haven't added the SQL for these to the repo yet, so you'll have to set them up from the columns used in `server_main.py` and `database/`. The `supabase` package isn't in `requirements.txt` either, so `pip install supabase` as well.
 
 Then start the server:
 
 ```bash
-python server.py
+python server_main.py
 ```
 
-It runs on http://127.0.0.1:8000. Uploaded PDFs, vector stores and a `mappings.json` file get created one level above `backend/` (in `docs/`, `vstores/`, and the project root). They're all gitignored.
+It runs on http://127.0.0.1:8000. While uploading, the PDF and vector store are written to `docs/` and `vstores/` one level above `backend/` and then deleted once they're in Supabase. Both folders are gitignored. (`python server.py` still runs the old local version, which is the one that uses `mappings.json`.)
 
 ### Frontend
 
@@ -132,10 +141,10 @@ The baseline and tuned runs both use the same five papers and question set. Keep
 
 ## Known rough edges
 
-- Chat history lives in memory, so restarting the server wipes it.
+- The vector store and RAG chain caches are still in memory, so after a restart the first question on each PDF is slower while it re-downloads the index.
 - Indexing happens during the upload request, so big PDFs make the upload hang for a while.
 - It only handles text PDFs. Scanned documents with no text layer won't work.
-- No auth, no deletion of uploaded documents, and the frontend URLs aren't configurable.
+- No auth (the server uses the Supabase secret key, so don't expose it), no deletion of uploaded documents, and the frontend URLs aren't configurable.
 
 ## Ideas for later
 
