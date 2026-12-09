@@ -4,6 +4,14 @@ Chat with a PDF. Upload a document, ask questions about it, and get answers that
 
 I built this as a way to learn how RAG (retrieval-augmented generation) works end to end: chunking, embeddings, retrieval, prompting, and then actually measuring whether the thing works.
 
+⚠️ Important Note
+
+DokuChat's backend is hosted on Render's free tier. To conserve resources, the service automatically spins down after a period of inactivity.
+
+As a result, the first request after a period of inactivity may take longer than usual while the backend starts up. Subsequent requests should return to normal response times.
+
+If the application appears unresponsive initially, please allow some time for the backend to wake up and try again if necessary.
+
 ## How it works
 
 1. You upload a PDF. The backend splits it into ~500 character chunks (50 overlap), embeds them with Google's embedding model, builds a FAISS index, and then uploads both the PDF and the index to Supabase Storage. A row for the document goes into the `documents` table.
