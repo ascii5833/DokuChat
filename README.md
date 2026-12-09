@@ -149,6 +149,4 @@ The baseline and tuned runs both use the same five papers and question set. Keep
 ## Ideas for later
 
 - Streaming responses
-- Tuning chunk size, overlap and `k` using the eval numbers
-- Hybrid search or reranking
-- Env-based frontend config instead of hardcoded URLs
+- Tuning chunk size, overlap and `k` 
