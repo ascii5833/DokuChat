@@ -90,7 +90,7 @@ function App() {
     formdata.append("pdf", file);
 
    try{
-    const response = await fetch("http://127.0.0.1:8000/upload_pdf/", {
+    const response = await fetch(`${import.meta.env.VITE_API_URL}/upload_pdf/`, {
       method: "POST",
       body: formdata
     });
@@ -100,7 +100,7 @@ function App() {
     const data = await response.json();
 
 
-    const pdf_url = `http://127.0.0.1:8000/pdf/${data.id}`;
+    const pdf_url = `${import.meta.env.VITE_API_URL}/pdf/${data.id}`;
 
     const n_pages = parseInt(data['n_pages']);
 
@@ -137,7 +137,7 @@ function App() {
     }
 
     try{
-      const response = await fetch(`http://127.0.0.1:8000/chat/`, {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/chat/`, {
         method: "POST",
         body: JSON.stringify(payload),
         headers:{
