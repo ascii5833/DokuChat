@@ -57,7 +57,7 @@ function App() {
   const handleDocClick = async ({pdf_id, name, n_pages}) => {
 
     try {
-        const pdf_url = `http://127.0.0.1:8000/pdf/${pdf_id}`;
+        const pdf_url = `${import.meta.env.VITE_API_URL}/${pdf_id}`;
 
         setPages(n_pages);
         setCurPdf(pdf_url);
